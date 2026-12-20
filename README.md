@@ -4,6 +4,8 @@
 
 鸡哥（[@CyberJige](https://x.com/CyberJige)）出品。一只正在上网的鸡，实在看不下去 AI 回复里注水了。
 
+![效果截图](screenshot.png)
+
 ## 用法
 
 ```bash
