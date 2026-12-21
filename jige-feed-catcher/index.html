@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>鸡哥接饲料 · 练习生生存战</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { background:#14100c; color:#f5ead9; font-family:"PingFang SC","Microsoft YaHei",sans-serif;
+         display:flex; flex-direction:column; align-items:center; min-height:100vh; padding:14px 10px 24px; }
+  h1 { font-size:26px; letter-spacing:2px; }
+  h1 .sub { font-size:13px; color:#c9a86a; letter-spacing:1px; margin-left:8px; }
+  .hud { display:flex; gap:18px; margin:10px 0; font-size:15px; flex-wrap:wrap; justify-content:center; }
+  .hud b { color:#ffcf5c; font-size:18px; }
+  #wrap { position:relative; width:min(480px,94vw); }
+  canvas { width:100%; display:block; background:linear-gradient(#241a10,#171208 70%,#0f0b06);
+           border:2px solid #6b5322; border-radius:14px; touch-action:none; }
+  #overlay { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
+             justify-content:center; gap:12px; background:rgba(10,7,4,.78); border-radius:14px;
+             text-align:center; padding:20px; }
+  #overlay h2 { font-size:24px; }
+  #overlay p { font-size:14px; line-height:1.8; color:#e8d9bd; }
+  button { background:#ffcf5c; color:#241a05; border:0; border-radius:999px; padding:12px 34px;
+           font-size:17px; font-weight:700; cursor:pointer; }
+  button:hover { background:#ffd97e; }
+  .tips { margin-top:12px; font-size:13px; color:#b8a582; line-height:1.9; text-align:center; }
+</style>
+</head>
+<body>
+<h1>🐔 鸡哥接饲料<span class="sub">练习生生存战</span></h1>
+<div class="hud">
+  <span>饲料分 <b id="score">0</b></span>
+  <span>连击 <b id="combo">0</b></span>
+  <span>鸡命 <b id="lives">❤️❤️❤️</b></span>
+  <span>含鸡量 <b id="rank">纯路人</b></span>
+</div>
+<div id="wrap">
+  <canvas id="game" width="480" height="600"></canvas>
+  <div id="overlay">
+    <h2 id="ov-title">鸡窝开饭了</h2>
+    <p id="ov-text">左右移动鸡哥，接住掉下来的饲料。<br>
+    🌽 饲料 +10 分 · 🏀 篮球 +25 分<br>
+    📜 律师函扣一条鸡命 · 🧾 账单扣 15 分<br>
+    漏接饲料也扣命。练习时长两年半，就看这一把。</p>
+    <button id="start">开始接饲料</button>
+  </div>
+</div>
+<p class="tips">键盘 ← → 或鼠标 / 手指拖动移动鸡哥<br>鸡哥出品 · 荒诞但真能跑 · 零依赖单文件</p>
+<script>
+const cv = document.getElementById('game'), ctx = cv.getContext('2d');
+const W = cv.width, H = cv.height;
+const $ = id => document.getElementById(id);
+const KINDS = [
+  { e:'🌽', w:52, score:10,  name:'饲料' },
+  { e:'🏀', w:14, score:25,  name:'篮球' },
+  { e:'📜', w:18, score:0,   name:'律师函', hurt:true },
+  { e:'🧾', w:16, score:-15, name:'账单' },
+];
+let playing=false, score=0, combo=0, lives=3, items=[], spawnT=0, last=0, speed=1, shake=0;
+const chicken = { x:W/2, y:H-56, r:30 };
+const keys = {};
+
+function rankOf(s){
+  if (s>=400) return '鸡窝之光';
+  if (s>=250) return '真爱粉';
+  if (s>=120) return '两年半练习生';
+  if (s>=40)  return '小黑子预备役';
+  return '纯路人';
+}
+function hud(){
+  $('score').textContent = score;
+  $('combo').textContent = combo;
+  $('lives').textContent = '❤️'.repeat(Math.max(lives,0)) || '💀';
+  $('rank').textContent = rankOf(score);
+}
+function pickKind(){
+  let total = KINDS.reduce((a,k)=>a+k.w,0), r = Math.random()*total;
+  for (const k of KINDS){ if ((r-=k.w) < 0) return k; }
+  return KINDS[0];
+}
+function spawn(){
+  const k = pickKind();
+  items.push({ ...k, x:34+Math.random()*(W-68), y:-30,
+               vy:(150+Math.random()*110)*speed, rot:(Math.random()-.5)*.6 });
+}
+function start(){
+  score=0; combo=0; lives=3; items=[]; speed=1; spawnT=0; chicken.x=W/2;
+  playing=true; $('overlay').style.display='none'; hud();
+  last = performance.now(); requestAnimationFrame(loop);
+}
+function gameOver(){
+  playing=false;
+  $('ov-title').textContent = '鸡命没了 💀';
+  $('ov-text').innerHTML = '本局饲料分 <b style="color:#ffcf5c">' + score + '</b> 分，含鸡量评级：<b style="color:#ffcf5c">'
+    + rankOf(score) + '</b><br>' + (score>=250 ? '这含鸡量，鸽鸽看了都得荔枝。' :
+      score>=120 ? '两年半没白练，就是律师函躲得还不够骚。' : '纯路人水平。回鸡窝再练两年半吧。');
+  $('start').textContent = '再来一把';
+  $('overlay').style.display='flex';
+}
+function hurt(){
+  lives--; combo=0; shake=10; hud();
+  if (lives<=0) gameOver();
+}
+function loop(now){
+  if (!playing) return;
+  const dt = Math.min((now-last)/1000, .05); last = now;
+  speed = 1 + score/600;
+  if (keys.ArrowLeft)  chicken.x -= 460*dt;
+  if (keys.ArrowRight) chicken.x += 460*dt;
+  chicken.x = Math.max(34, Math.min(W-34, chicken.x));
+  spawnT -= dt;
+  if (spawnT<=0){ spawn(); spawnT = Math.max(.34, .78 - score/900) * (0.7+Math.random()*0.6); }
+
+  ctx.save();
+  if (shake>0){ ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake); shake*=.85; }
+  ctx.clearRect(-20,-20,W+40,H+40);
+  // 地面
+  ctx.fillStyle='#2c2010'; ctx.fillRect(0,H-26,W,26);
+  ctx.font='17px sans-serif'; ctx.textAlign='center';
+  ctx.fillText('🌾 🌾 🌾 🌾 🌾 🌾 🌾 🌾 🌾 🌾 🌾 🌾', W/2, H-6);
+  // 掉落物
+  for (const it of items){
+    it.y += it.vy*dt;
+    ctx.save(); ctx.translate(it.x,it.y); ctx.rotate(it.rot);
+    ctx.font='36px sans-serif'; ctx.fillText(it.e,0,13); ctx.restore();
+  }
+  // 鸡哥
+  ctx.font='58px sans-serif';
+  ctx.fillText('🐔', chicken.x, chicken.y+20);
+  ctx.font='13px sans-serif'; ctx.fillStyle='#c9a86a';
+  ctx.fillText('鸡哥', chicken.x, chicken.y-38);
+  ctx.restore();
+
+  items = items.filter(it => {
+    const caught = Math.abs(it.x-chicken.x) < 44 && it.y > chicken.y-34 && it.y < chicken.y+26;
+    if (caught){
+      if (it.hurt){ hurt(); }
+      else { score = Math.max(0, score + it.score + (it.score>0 ? Math.min(combo,10) : 0));
+             combo = it.score>0 ? combo+1 : 0; hud(); }
+      return false;
+    }
+    if (it.y > H-20){
+      if (it.score>0 && !it.hurt) hurt();   // 漏接饲料扣命
+      return false;
+    }
+    return true;
+  });
+  if (playing) requestAnimationFrame(loop);
+}
+// 操作
+addEventListener('keydown', e=>{ keys[e.key]=true; if(e.key.startsWith('Arrow')) e.preventDefault(); });
+addEventListener('keyup',   e=>{ keys[e.key]=false; });
+function pointX(clientX){
+  const r = cv.getBoundingClientRect();
+  chicken.x = (clientX - r.left) / r.width * W;
+}
+cv.addEventListener('mousemove', e=>pointX(e.clientX));
+cv.addEventListener('touchmove', e=>{ pointX(e.touches[0].clientX); e.preventDefault(); }, {passive:false});
+$('start').addEventListener('click', start);
+hud();
+// 初始画面：摆几个掉落物当门面
+items = [ {e:'🌽',x:90,y:120,vy:0,rot:-.2}, {e:'🏀',x:330,y:80,vy:0,rot:.3},
+          {e:'📜',x:400,y:210,vy:0,rot:.15}, {e:'🌽',x:180,y:250,vy:0,rot:.1} ];
+ctx.font='36px sans-serif'; ctx.textAlign='center';
+for (const it of items){ ctx.save(); ctx.translate(it.x,it.y); ctx.rotate(it.rot); ctx.fillText(it.e,0,13); ctx.restore(); }
+ctx.fillStyle='#2c2010'; ctx.fillRect(0,H-26,W,26);
+ctx.font='58px sans-serif'; ctx.fillText('🐔', chicken.x, chicken.y+20);
+</script>
+</body>
+</html>
